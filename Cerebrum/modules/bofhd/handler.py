@@ -106,6 +106,44 @@ def format_addr(addr):
     return ':'.join((six.text_type(x) for x in addr or ['err', 'err']))
 
 
+def parse_version(version):
+    """
+    Split a dotted version number into a tuple of integers.
+
+    :param version: a dotted version number, e.g. "0.9" or "1.10.2"
+
+    :returns: The version tuple, or None if the value doesn't parse
+    """
+    try:
+        return tuple(int(part) for part in six.text_type(version).split('.'))
+    except (TypeError, ValueError):
+        return None
+
+
+def client_is_outdated(client_id, client_version):
+    """
+    Check if a client runs an older version than the one we require of it.
+
+    The version we require is looked up in `cereconf.BOFHD_CLIENTS`, which maps
+    client names to version numbers.
+
+    :param client_id: the name the client calls itself, e.g. "jbofh", or None
+    :param client_version: the version the client says it runs, or None
+
+    :returns: True iff the client runs an older version than we require
+    """
+    required = parse_version(cereconf.BOFHD_CLIENTS.get(client_id))
+    current = parse_version(client_version)
+    # An unknown client, or a version we can't order, is never outdated
+    if required is None or current is None:
+        return False
+    # "1" and "1.0" are the same version, so compare over the same length
+    length = max(len(required), len(current))
+    required += (0,) * (length - len(required))
+    current += (0,) * (length - len(current))
+    return required > current
+
+
 def exc_to_text(e):
     """ Get an error text from an exception. """
     try:
@@ -485,8 +523,7 @@ class BofhdRequestHandler(xmlrpc_server.SimpleXMLRPCRequestHandler, object):
         if cereconf.BOFHD_MOTD_FILE is not None:
             with io.open(cereconf.BOFHD_MOTD_FILE, encoding='utf-8') as f:
                 ret = f.read()
-        if (client_id is not None and
-                cereconf.BOFHD_CLIENTS.get(client_id, '') > client_version):
+        if client_is_outdated(client_id, client_version):
             ret += "You do not seem to run the latest version of the client\n"
         return ret[:-1]
 
