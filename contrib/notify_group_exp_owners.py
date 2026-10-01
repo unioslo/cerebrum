@@ -21,15 +21,16 @@
 """
 Script for notifying group owners about expiring groups.
 
-The near future is defined using two time limits such that owners are notified
-two times about the expiration. We keep track of this by setting a trait on
-the groups whose owners have been notified. The trait has a numval with value
-1 for the first notification, and 2 for the second one.
+The near future is defined using any number of time limits such that owners
+are notified multiple times about the expiration. We keep track of this by
+setting a trait on the groups whose owners have been notified. The trait has
+a numval equal to how many days before expiry the notification was sent.
 
 The script also does clean up of the trait, such that any group with the trait
-that has an expire date further into the future than the second time limit, has
-the trait removed. This ensures that owners can be notified of the same group
-multiple times.
+that has an expire date further into the future has the trait removed if it is
+outside the range of all limits, or updated to the nearest limit if it is in
+range. This ensures that owners can be notified of the same group multiple
+times. Traits are also removed when a group actually expires.
 """
 from __future__ import (
     absolute_import,
@@ -61,6 +62,7 @@ from Cerebrum.modules.email_report.utils import (
     timestamp_title,
     write_html_report,
 )
+from Cerebrum.modules.trait import trait_db
 from Cerebrum.utils.argutils import add_commit_args
 from Cerebrum.utils.argutils import codec_type
 from Cerebrum.utils.date_compat import get_date
@@ -267,7 +269,7 @@ def send_mails(args, group_info_dict, translation, title):
                            exc_info=True)
 
 
-def get_expiring_groups(db, co, today, timelimit1, timelimit2):
+def get_expiring_groups(db, co, today, timelimits):
     gr = Factory.get('Group')(db)
 
     # Find the mods of the groups
@@ -281,19 +283,18 @@ def get_expiring_groups(db, co, today, timelimit1, timelimit2):
     ]
 
     # Sort into buckets
-    before_t1 = set(
-        group_id for group_id, expire_date in all_groups
-        if expire_date is not None
-        and today < expire_date
-        and expire_date <= timelimit1
-    )
-    after_t1_before_t2 = set(
-        group_id for group_id, expire_date in all_groups
-        if expire_date is not None
-        and timelimit1 < expire_date
-        and expire_date < timelimit2
-    )
-    return before_t1, after_t1_before_t2
+    buckets = []
+    for i in range(len(timelimits)):
+        after = today if i == 0 else timelimits[i - 1]
+        before = timelimits[i]
+        buckets.append(set(
+            group_id for group_id, expire_date in all_groups
+            if expire_date is not None
+            and after < expire_date
+            and expire_date <= before
+        ))
+
+    return buckets
 
 
 @memoize
@@ -408,18 +409,13 @@ def make_parser():
 
     limits = parser.add_argument_group(
         "Limits",
-        "Time limits for first and second warnings"
+        "Time limits to send warnings for (use multiple --limit arguments)"
     )
     limits.add_argument(
-        '--limit1',
+        '--limit',
         required=True,
         type=int,
-        help='Time until expire date in days',
-    )
-    limits.add_argument(
-        '--limit2',
-        required=True,
-        type=int,
+        action='append',
         help='Time until expire date in days',
     )
 
@@ -454,95 +450,116 @@ def main(inargs=None):
     db.cl_init(change_program=parser.prog)
     co = Factory.get('Constants')(db)
 
-    # Find owners of groups expiring between today and limit_1, and groups
-    # expiring between limit_1 and limit_2
+    # Find owners of groups expiring between for each timeframe
+    # between two limits
     today = datetime.date.today()
-    limit_1 = today + datetime.timedelta(days=args.limit1)
-    limit_2 = today + datetime.timedelta(days=args.limit2)
+    limit_days = sorted(args.limit)
+    limits = [
+        today + datetime.timedelta(days=i) for i in limit_days
+    ]
+
     logger.info("Finding expiring groups")
-    soon_expiring, later_expiring = get_expiring_groups(
+    expiring = get_expiring_groups(
         db,
         co,
         today,
-        limit_1,
-        limit_2
+        limits,
     )
 
     # Filter out groups that have already been notified
     gr = Factory.get('Group')(db)
 
-    def filter_with_trait(groups, numval=NotSet):
+    def filter_with_trait(groups, numval_max=NotSet):
+        kwargs = {
+            'code': co.trait_group_expire_notify,
+            'entity_type': gr.entity_type,
+        }
+        if numval_max is not NotSet:
+            # Needs +1 because numval_max is non-inclusive
+            kwargs['numval_max'] = numval_max + 1
         notified_groups = set(
             row['entity_id'] for row in
-            gr.list_traits(code=co.trait_group_expire_notify,
-                           numval=numval) if
+            trait_db.search_traits(db, **kwargs) if
             row['entity_type'] == co.entity_group
         )
         return groups - notified_groups
 
+    # Remove those that have gotten a warning as recently or
+    # more recently than their time limit group
     logger.info("Filtering out groups that have been notified")
-    # Remove those that have gotten the second warning from the groups in the
-    # today < x < limit_1 period
-    soon_expiring = filter_with_trait(soon_expiring, 2)
-    logger.info("Found %d groups expiring before %s",
-                len(soon_expiring), str(limit_1))
-
-    # Remove those that have gotten any warning from the groups in the
-    # limit_1 < x < limit_2 period
-    later_expiring = filter_with_trait(later_expiring)
-    logger.info("Found %d groups expiring between %s and %s",
-                len(later_expiring), str(limit_1), str(limit_2))
+    for i in range(len(expiring)):
+        trait_max = NotSet if i == len(expiring) - 1 else limit_days[i]
+        expiring[i] = filter_with_trait(expiring[i], trait_max)
+        if i == 0:
+            logger.info("Found %d groups expiring before %s",
+                        len(expiring[i]), str(limits[i]))
+        else:
+            logger.info("Found %d groups expiring between %s and %s",
+                        len(expiring[i]), str(limits[i - 1]), str(limits[i]))
 
     # Set traits on the groups whose admins have been notified
     logger.info("Setting traits on groups to notify")
-    for group_id in soon_expiring:
-        gr.clear()
-        gr.find(group_id)
-        gr.populate_trait(co.trait_group_expire_notify, numval=2)
-        gr.write_db()
-        logger.debug("Set trait (numval=2) for group id %s", group_id)
-    for group_id in later_expiring:
-        gr.clear()
-        gr.find(group_id)
-        gr.populate_trait(co.trait_group_expire_notify, numval=1)
-        gr.write_db()
-        logger.debug("Set trait (numval=1) for group id %s", group_id)
+    for i, g in enumerate(expiring):
+        trait_val = limit_days[i]
+        for group_id in g:
+            gr.clear()
+            gr.find(group_id)
+            gr.populate_trait(co.trait_group_expire_notify, numval=trait_val)
+            gr.write_db()
+            logger.debug("Set trait (numval=%d) for group id %s",
+                         trait_val, group_id)
 
     # Get the emails of the group admins and notify them
-    if soon_expiring:
+    for i, g in enumerate(expiring):
+        if len(g) == 0:
+            continue
         logger.info("Finding emails to admins")
-        soon = get_admins_groups_emails(db, soon_expiring)
-        logger.info("Notifying admins of groups expiring before %s",
-                    str(limit_1))
+        emails = get_admins_groups_emails(db, g)
+        if i == 0:
+            logger.info("Notifying admins of groups expiring before %s",
+                        str(limits[i]))
+        else:
+            logger.info("Notifying admins of groups expiring between %s and %s",
+                        str(limits[i - 1]), str(limits[i]))
         send_mails(args,
-                   soon,
+                   emails,
                    TRANSLATION[DEFAULT_LANGUAGE],
                    timestamp_title(TRANSLATION[DEFAULT_LANGUAGE]['title']))
 
-    if later_expiring:
-        logger.info("Finding emails to admins")
-        later = get_admins_groups_emails(db, later_expiring)
-        logger.info("Notifying admins of groups expiring between %s and %s",
-                    str(limit_1), str(limit_2))
-        send_mails(args,
-                   later,
-                   TRANSLATION[DEFAULT_LANGUAGE],
-                   timestamp_title(TRANSLATION[DEFAULT_LANGUAGE]['title']))
-
-    # Remove traits for notified groups where the expire date has been
+    # Remove/update traits for notified groups where the expire date has been
     # extended, so that the group can be notified again in the future.
+    # Also remove traits from expired groups.
     logger.info("Cleaning up traits for groups where admins have taken action")
-    groups_with_expiring_trait = list(i['entity_id'] for i in
+    groups_with_expiring_trait = list((i['entity_id'], i['numval']) for i in
                                       gr.list_traits(
                                           code=co.trait_group_expire_notify)
                                       if i['entity_type'] == co.entity_group)
-    for group_id in groups_with_expiring_trait:
+    for group_id, numval in groups_with_expiring_trait:
         gr.clear()
         gr.find(group_id)
         expire_date = get_date(gr.expire_date)
-        if expire_date and expire_date > limit_2:
+        if not expire_date or expire_date < today:
             gr.delete_trait(co.trait_group_expire_notify)
-            logger.debug("Removed trait for group id %s", group_id)
+            logger.debug("Removed trait for expired group id %s", group_id)
+            continue
+        days_remaining = (expire_date - today).days
+        if days_remaining > numval:
+            trait_val = NotSet
+            # Find the next highest applicable limit
+            for i in limit_days:
+                if i > days_remaining:
+                    trait_val = i
+                    break
+            if trait_val is NotSet:
+                gr.delete_trait(co.trait_group_expire_notify)
+                logger.debug("Removed trait for group id %s", group_id)
+            else:
+                gr.populate_trait(co.trait_group_expire_notify,
+                                  numval=trait_val)
+                gr.write_db()
+                logger.debug("Updated trait for group id %s from %d to %d",
+                             group_id, numval, trait_val)
+
     # Commit or rollback
     if args.commit:
         logger.info("Committing changes")
