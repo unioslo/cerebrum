@@ -28,11 +28,11 @@ from __future__ import (
     print_function,
     unicode_literals,
 )
-import collections
 import cereconf
 import datetime
 
 from Cerebrum import Errors
+from Cerebrum.utils.abc_compat import Mapping
 from Cerebrum.Utils import Factory
 from Cerebrum.modules.ou_import import legacy_xml2ou
 from Cerebrum.modules.ou_import import ou_sync
@@ -378,7 +378,7 @@ class XML2Cerebrum(object):
         if main:
             p = cereconf.PERSON_AFFILIATION_PRECEDENCE_RULE
             p = p[str(source_system)] if str(source_system) in p else p['*']
-            if isinstance(p, collections.Mapping):
+            if isinstance(p, Mapping):
                 key = 'xmlutils:main'
                 return p.get(key)
         return None

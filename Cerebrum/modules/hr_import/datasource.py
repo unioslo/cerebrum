@@ -24,9 +24,10 @@ The datasource is responsible for parsing events (messages) and fetching data
 from a given source system.
 """
 import abc
-import collections
 
 import six
+
+from Cerebrum.utils.abc_compat import Mapping
 
 
 class DatasourceError(RuntimeError):
@@ -44,7 +45,7 @@ class DatasourceInvalid(DatasourceError):
     pass
 
 
-class RemoteObject(collections.Mapping):
+class RemoteObject(Mapping):
 
     def __init__(self, source, reference, data):
         self.src = source

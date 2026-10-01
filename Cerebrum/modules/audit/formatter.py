@@ -59,6 +59,7 @@ import re
 
 import six
 
+from Cerebrum.utils.abc_compat import Mapping
 from Cerebrum.utils import date_compat
 
 logger = logging.getLogger(__name__)
@@ -323,7 +324,7 @@ def _find_value(record, name, default=None):
     params = record.pop('params', {})
     meta = record.pop('metadata', {})
     for d in [params, meta, record]:
-        if not isinstance(d, (dict, collections.Mapping)):
+        if not isinstance(d, (dict, Mapping)):
             continue
         if name in d:
             return d[name]

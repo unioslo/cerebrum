@@ -22,7 +22,7 @@ Base class for Cerebrum person objects.
 """
 from __future__ import unicode_literals
 
-import collections
+from Cerebrum.utils.abc_compat import Sequence
 import numbers
 
 import six
@@ -782,7 +782,7 @@ class Person(EntityContactInfo, EntityExternalId, EntityAddress,
                                                            source, status,
                                                            precedence, old)
         # Assume some sequence
-        assert (isinstance(precedence, collections.Sequence) and
+        assert (isinstance(precedence, Sequence) and
                 len(precedence) in (2, 3))
         if isinstance(precedence[0], six.string_types):
             precedence = self.__get_affiliation_precedence_rule(

@@ -47,6 +47,7 @@ import cereconf
 from Cerebrum import Errors
 from Cerebrum import database as database_mod
 from Cerebrum.utils import phone
+from Cerebrum.utils.abc_compat import Sequence, Mapping
 from Cerebrum.utils.module import import_item
 
 
@@ -106,7 +107,7 @@ class VersionSpec(object):
             if '.' in ver:
                 return VersionSpec.assert_version(ver.split('.'))
             return Version(int(ver), 0, 0)
-        if isinstance(ver, collections.Sequence):
+        if isinstance(ver, Sequence):
             if len(ver) > 3:
                 return Version(*ver[:3])
             ver = list(ver)
@@ -235,11 +236,11 @@ def parse_version_spec(spec):
                                end=end,
                                start_open=start_open,
                                end_open=end_open)
-    if isinstance(spec, collections.Sequence):
-        if isinstance(spec[0], collections.Sequence):
+    if isinstance(spec, Sequence):
+        if isinstance(spec[0], Sequence):
             return VersionSpec(*spec)
         return VersionSpec(spec)
-    if isinstance(spec, collections.Mapping):
+    if isinstance(spec, Mapping):
         return VersionSpec(**spec)
     raise Errors.ProgrammingError("Illegal version spec: {}".format(spec))
 

@@ -44,7 +44,6 @@ from __future__ import (
     # TODO: unicode_literals,
 )
 
-import collections
 import datetime
 import json
 import logging
@@ -53,6 +52,7 @@ import textwrap
 
 import cereconf
 
+from Cerebrum.utils.abc_compat import Mapping
 from Cerebrum.Utils import Factory
 from Cerebrum.Errors import NotFoundError
 from Cerebrum.utils import date_compat
@@ -65,7 +65,7 @@ logger = logging.getLogger(__name__)
 no_affiliation = getattr(cereconf, 'NO_AFFILIATION', '')
 
 
-class _Map(collections.Mapping):
+class _Map(Mapping):
     """
     A simple map with (change_type_category, change_type) -> item
     """

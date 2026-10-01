@@ -31,7 +31,7 @@ from __future__ import (
     unicode_literals,
 )
 
-import collections
+from Cerebrum.utils.abc_compat import Mapping
 
 import six
 
@@ -1734,9 +1734,9 @@ class EntityExternalId(Entity):
         found = []
         found_ids = set()
         for i in ids:
-            bind = (make_bind(**i) if isinstance(i, collections.Mapping)
+            bind = (make_bind(**i) if isinstance(i, Mapping)
                     else make_bind(*i))
-            bindstr = (make_bind_str(**i) if isinstance(i, collections.Mapping)
+            bindstr = (make_bind_str(**i) if isinstance(i, Mapping)
                        else make_bind_str(*i))
             q = query if 'src' not in bind else opt_ss
             for row in self.query(q, bind):

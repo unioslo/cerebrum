@@ -29,12 +29,12 @@ from __future__ import (
     print_function,
     unicode_literals,
 )
-import collections
 import warnings
 
 import six
 from six.moves import xmlrpc_client
 
+from Cerebrum.utils.abc_compat import Iterable
 from Cerebrum.modules.bofhd.errors import (
     CerebrumError,
     ServerRestartedError,
@@ -90,7 +90,7 @@ def sanitize(obj):
         return text_utils.strip_control_characters(obj, exclude="\t\r\n")
     elif isinstance(obj, dict):
         return {k: sanitize(v) for k, v in obj.items()}
-    elif isinstance(obj, collections.Iterable):
+    elif isinstance(obj, Iterable):
         return [sanitize(x) for x in obj]
     return obj
 

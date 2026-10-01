@@ -45,7 +45,7 @@ from __future__ import (
     print_function,
     unicode_literals,
 )
-import collections
+from Cerebrum.utils.abc_compat import Mapping
 import re
 
 import six
@@ -94,7 +94,7 @@ def parse_macro_args(raw):
         return dict(_match_arg.findall(raw))
 
 
-class MacroTable(collections.Mapping):
+class MacroTable(Mapping):
     """A dict-like with macro functions."""
 
     def __init__(self, *args, **kwargs):

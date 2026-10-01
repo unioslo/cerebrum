@@ -52,6 +52,7 @@ import Cerebrum.logutils
 import Cerebrum.logutils.options
 from Cerebrum.utils import date_compat
 from Cerebrum.utils.argutils import add_commit_args
+from Cerebrum.utils.abc_compat import Mapping
 from Cerebrum.utils.transliterate import to_ascii
 from Cerebrum.Utils import Factory
 from Cerebrum.modules.xmlutils.fsxml2object import EduDataGetter
@@ -73,7 +74,7 @@ def timer(msg, level=logging.DEBUG):
         logger.log(level, 'done %s after %.1f s', msg, time.time() - start)
 
 
-class FsObject(collections.Mapping):
+class FsObject(Mapping):
 
     __slots__ = ('raw',)
     __key__ = ()

@@ -36,7 +36,6 @@ from __future__ import (
     print_function,
     unicode_literals,
 )
-import collections
 import logging
 import re
 import six
@@ -45,6 +44,7 @@ import cereconf
 
 from Cerebrum import Errors
 from Cerebrum import Utils
+from Cerebrum.utils.abc_compat import Mapping
 from Cerebrum.modules import Email
 from Cerebrum.modules.bofhd.auth import (
     BofhdAuth,
@@ -928,7 +928,7 @@ class AccessGlobalPerson(AccessBase):
                 "You can't specify a pattern with global_person.")
 
 
-class _TargetTypeMap(collections.Mapping):
+class _TargetTypeMap(Mapping):
     """ Mapping class for AccessBase implementations. """
 
     operations = {

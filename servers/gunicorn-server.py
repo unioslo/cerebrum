@@ -28,7 +28,7 @@ This script sets up logging using ``Cerebrum.logutils`` and logging ipc using
 from __future__ import absolute_import, unicode_literals, print_function
 
 import logging
-from collections import Mapping
+from Cerebrum.utils.abc_compat import Mapping
 from multiprocessing import JoinableQueue as Queue
 
 from gunicorn.app.wsgiapp import WSGIApplication

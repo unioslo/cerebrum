@@ -53,12 +53,7 @@ import random
 import string
 import sys
 
-# collections[.abc].Mapping
-# (six.moves.collections_abc is broken in some versions)
-if sys.version_info < (3,):
-    from collections import Mapping
-else:
-    from collections.abc import Mapping
+from Cerebrum.utils.abc_compat import Mapping
 
 import passlib.hash
 import six

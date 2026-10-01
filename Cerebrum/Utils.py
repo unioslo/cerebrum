@@ -79,11 +79,7 @@ import Cerebrum.meta
 import Cerebrum.utils.module
 import Cerebrum.utils.secrets
 import Cerebrum.utils.text_compat
-
-if sys.version_info >= (3, 3):
-    from collections.abc import Iterable, Sequence, Sized
-else:
-    from collections import Iterable, Sequence, Sized
+from Cerebrum.utils.abc_compat import Iterable, Sequence, Sized
 
 
 class _NotSet(Cerebrum.meta.SingletonMixin):

@@ -21,18 +21,9 @@
 """
 This module contains common implementations of the collections.mapping API.
 """
-import sys
 import warnings
 
-
-if sys.version_info >= (3, 3):
-    # PY3: collections.abc is introduced in 3.3,
-    #      and collections.Mapping disappears in 3.8.
-    #      The six.moves.collection_abc import is broken in some versions, so
-    #      better to avoid it.
-    from collections.abc import Mapping
-else:
-    from collections import Mapping
+from Cerebrum.utils.abc_compat import Mapping
 
 import six
 

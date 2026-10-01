@@ -28,10 +28,10 @@ from __future__ import (
     print_function,
     # TODO: unicode_literals,
 )
-import collections
 
 import six
 
+from Cerebrum.utils.abc_compat import Sequence
 from Cerebrum.modules.ad2 import ADUtils
 from Cerebrum.modules.ad2.winrm import CommandTooLongException
 from Cerebrum.Utils import Factory
@@ -488,7 +488,7 @@ class ADclientMock(ADUtils.ADclient):
 
     def add_group_members(self, group_id, member_ids):
         """ Add member to AD group. """
-        if not isinstance(member_ids, collections.Sequence):
+        if not isinstance(member_ids, Sequence):
             member_ids = [member_ids, ]
         self.logger.debug("Adding %d members for group: %s",
                           len(member_ids), group_id)
@@ -497,7 +497,7 @@ class ADclientMock(ADUtils.ADclient):
 
     def remove_group_members(self, group_id, member_ids):
         """ Remove member from AD group. """
-        if not isinstance(member_ids, collections.Sequence):
+        if not isinstance(member_ids, Sequence):
             member_ids = [member_ids, ]
         self.logger.debug("Removing %d members for group: %s",
                           len(member_ids), group_id)

@@ -45,17 +45,18 @@ from __future__ import (
     unicode_literals,
 )
 import abc
-import collections
 import logging
 
 import six
+
+from Cerebrum.utils.abc_compat import Callable
 
 
 logger = logging.getLogger(__name__)
 
 
 @six.add_metaclass(abc.ABCMeta)
-class AbstractConsumerCallback(collections.Callable):
+class AbstractConsumerCallback(Callable):
     """ A minimal callback API.
 
     Consumer callbacks are callables that takes a given set of arguments.
@@ -115,7 +116,7 @@ class Event(object):
 
 
 @six.add_metaclass(abc.ABCMeta)
-class AbstractConsumerHandler(collections.Callable):
+class AbstractConsumerHandler(Callable):
     """
     A minimal callback *handler*.
 

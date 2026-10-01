@@ -45,7 +45,6 @@ from __future__ import (
 )
 
 import base64
-import collections
 import functools
 import logging
 import re
@@ -54,6 +53,7 @@ import time
 import six
 
 import cereconf
+from Cerebrum.utils.abc_compat import Sequence
 from Cerebrum.Utils import Factory
 from Cerebrum.Utils import NotSet
 from Cerebrum.Utils import read_password
@@ -1392,7 +1392,7 @@ class ADclient(PowershellClient):
 
         :return bool: True on success, False on failure.
         """
-        if not isinstance(member_ids, collections.Sequence):
+        if not isinstance(member_ids, Sequence):
             member_ids = [member_ids, ]
         self.logger.debug("Adding %d members for group: %s",
                           len(member_ids), group_id)
@@ -1416,7 +1416,7 @@ class ADclient(PowershellClient):
 
         :return bool: True on success, False on failure.
         """
-        if not isinstance(member_ids, collections.Sequence):
+        if not isinstance(member_ids, Sequence):
             member_ids = [member_ids, ]
         self.logger.debug("Removing %d members for group: %s",
                           len(member_ids), group_id)
