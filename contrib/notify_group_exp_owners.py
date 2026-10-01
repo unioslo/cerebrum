@@ -226,11 +226,11 @@ def send_mails(args, group_info_dict, translation, title):
             logger.warning('No primary email for %s', account_name)
             continue
 
-        expiring_groups = [{
+        expiring_groups = sorted(({
             'group_name': groupid2name[gr_id],
             'expire_date': groupid2expdate[gr_id],
             'manage_link': BRUKERINFO_GROUP_MANAGE_LINK + groupid2name[gr_id]
-        } for gr_id in groups]
+        } for gr_id in groups), key=lambda x: x['group_name'])
 
         html = write_html_report(
             TEMPLATE_NAME,
