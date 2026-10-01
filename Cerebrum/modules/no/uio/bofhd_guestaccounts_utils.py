@@ -304,8 +304,7 @@ class GuestUtils(object):
         lastnum = 0
         guest_nums = num2guestname.keys()
         if guest_nums:
-            guest_nums.sort()
-            lastnum = guest_nums.pop()
+            lastnum = max(guest_nums)
         i = lastnum + 1  # uname number
         num_found = 0    # free guest account number
         tot_runs = 0     # To avoid infinite loop if error occurs

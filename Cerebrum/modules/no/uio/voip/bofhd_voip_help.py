@@ -143,7 +143,7 @@ arg_help = {
             """
             Enter voip service type.
 
-            Use `voup service_type_list` to see available values.
+            Use `voip service_type_list` to see available values.
             """
         ).lstrip(),
     ],
