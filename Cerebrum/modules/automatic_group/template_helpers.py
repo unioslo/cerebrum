@@ -101,7 +101,7 @@ class DefaultSpreads(reprutils.ReprEvalMixin):
                              % (entity.entity_id, entity.entity_type,
                                 self.entity_type))
         current_spreads = set(s['spread'] for s in entity.get_spread())
-        to_add = sorted(self.spreads - current_spreads)
+        to_add = sorted(self.spreads - current_spreads, key=int)
         if not to_add:
             return
         logger.info("Adding missing spreads to entity type=%s, id=%d: %s",
