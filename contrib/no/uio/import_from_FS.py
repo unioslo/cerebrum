@@ -261,6 +261,12 @@ class ImportFromFsUio(ImportFromFs):
                 xml.xmlify_dbrow(
                     p, xml.conv_colnames(cols), 'permisjon') + "\n")
 
+        # Passnr for personer
+        cols, passnr = self._ext_cols(self.fs.person.list_passnr())
+        for p in passnr:
+            f.write(
+                xml.xmlify_dbrow(p, xml.conv_colnames(cols), 'passnr') + "\n")
+
         #
         # STA har bestemt at personer med tilbud ikke skal ha tilgang til noen
         # IT-tjenester inntil videre. Derfor slutter vi på nåværende tidspunkt

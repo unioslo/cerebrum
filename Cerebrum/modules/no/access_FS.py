@@ -756,6 +756,13 @@ class Person(FSObject):
                          'personnr': personnr,
                          'uname': uname})
 
+    def list_passnr(self):
+        return self.db.query("""
+        SELECT fodselsdato, personnr, personidverdi AS passnr
+        FROM fs.personid
+        WHERE personidtypekode = 'PASS'
+        """)
+
     # Mapping 7.8 schema to older schema
     _telephone_mapping = {
         'HJEM': [('person', 'hjemsted')],

@@ -103,6 +103,13 @@ class ImportFromFs(object):
                 xml.xmlify_dbrow(
                     p, xml.conv_colnames(cols),
                     'fagperson') + "\n")
+
+        # Passnr for personer
+        cols, passnr = self._ext_cols(self.fs.person.list_passnr())
+        for p in passnr:
+            f.write(
+                xml.xmlify_dbrow(p, xml.conv_colnames(cols), 'passnr') + "\n")
+
         f.write("</data>\n")
         f.close()
 
