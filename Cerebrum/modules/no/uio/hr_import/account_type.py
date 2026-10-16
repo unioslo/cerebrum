@@ -32,6 +32,28 @@ person affiliations changes.  We only sync these affiliations if:
 
 In all other cases, any attempt to automatically assign account type will
 likely end up doing the wrong thing.
+
+TODO
+-----
+There are probaly some more improvements to do here.  Some thoughts:
+
+Account selection
+    We could probably handle multiple accounts better.  Maybe update the
+    primary account for users with more than one account?  Or look for and
+    update the highest weighted account with account types from the hr-import
+    source, for accounts with multiple sources?
+
+Multiple sources
+    We could probably update account types for accounts with account types from
+    other sources.  Note that we should *only* add new account types if the
+    account already have account types from the hr-import source, however.
+
+Better handling of external changes
+    We should probably consider all person affiliations from the hr-import
+    source, not only the ones that have been added/removed in the current
+    transaction?  This means we could retroactively apply changes in future
+    updates if we change the rules or fix bugs,  but would work poorly for
+    removals (as we don't really have enough source info on these).
 """
 from __future__ import (
     absolute_import,
