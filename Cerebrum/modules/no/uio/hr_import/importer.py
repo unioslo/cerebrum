@@ -32,54 +32,15 @@ from __future__ import (
     print_function,
     unicode_literals,
 )
-import contextlib
 import logging
 
 from Cerebrum.modules.hr_import.employee_import import EmployeeImportBase
 
 from .leader_groups import ManagerGroupSync
 from .reservation_group import ReservationGroupUpdater
-from .account_type import AccountTypeUpdater
+from .account_type import AccountTypeUpdater, auto_account_type
 
 logger = logging.getLogger(__name__)
-
-
-def _get_affiliations(db_object, account_types):
-    return set(
-        (r['affiliation'], r['status'], r['ou_id'])
-        for r in db_object.list_affiliations(
-            person_id=db_object.entity_id,
-            affiliation=account_types.restrict_affiliation,
-            source_system=account_types.restrict_source))
-
-
-@contextlib.contextmanager
-def auto_account_type(person, account_type_updater):
-    """
-    Automatically update account types from changes in context.
-
-    Usage:
-    ::
-
-        account_type_updater = AccountTypeUpdater(...)
-        with auto_account_type(person, account_type_updater):
-            # update affiliations on <person>
-            person.add_affiliation(...)
-
-    """
-    before = _get_affiliations(person, account_type_updater)
-
-    # start context: process person affiliations
-    yield
-
-    # update account types from contextual changes
-    after = _get_affiliations(person, account_type_updater)
-    added = after - before
-    removed = before - after
-    logger.debug("account type update: person-id=%d, added=%s, removed=%s",
-                 person.entity_id, repr(added), repr(removed))
-    if added or removed:
-        account_type_updater.sync(person, added=added, removed=removed)
 
 
 class AccountTypeMixin(EmployeeImportBase):
