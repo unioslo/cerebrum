@@ -122,10 +122,11 @@ def main(argv=None):
         ),
         metavar="XML",
     )
-    log_subparser = Cerebrum.logutils.options.install_subparser(parser)
-    log_subparser.set_defaults(**{
-        Cerebrum.logutils.options.OPTION_LOGGER_LEVEL: "INFO",
-    })
+    Cerebrum.logutils.options.install_subparser(
+        parser,
+        default_enable_sentry=False,
+        default_level="INFO",
+    )
 
     args = parser.parse_args(argv)
     Cerebrum.logutils.autoconf("console", args)
