@@ -741,11 +741,12 @@ class BofhdExtension(BofhdCommonMethods):
              "Expire:        %s\n"
              "Home:          %s\n"
              "Entity id:     %i\n"
+             "Account type:  %s\n"
              "Owner id:      %i (%s: %s)",
              ("username", "spread", "affiliations",
               format_day("expire"),
-              "home", "entity_id", "owner_id",
-              "owner_type", "owner_desc")),
+              "home", "entity_id", "np_type",
+              "owner_id", "owner_type", "owner_desc")),
             ("Contact:       %s: %s [from %s]",
              ("contact_type", "contact_value", "contact_src")),
             ("UID:           %i\n" +
@@ -801,6 +802,8 @@ class BofhdExtension(BofhdCommonMethods):
             except Errors.NotFoundError:
                 pass
         home = ("\n" + (" " * 15)).join([x for x in hm])
+        np_type = (None if account.np_type is None
+                   else text_type(self.const.Account(account.np_type)))
         ret = [{
             'entity_id': account.entity_id,
             'username': account.account_name,
@@ -809,6 +812,7 @@ class BofhdExtension(BofhdCommonMethods):
             'affiliations': (",\n" + (" " * 15)).join(affiliations),
             'expire': account.expire_date,
             'home': home,
+            'np_type': np_type,
             'owner_id': account.owner_id,
             'owner_type': text_type(self.const.EntityType(account.owner_type))
         }]
