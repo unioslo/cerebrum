@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# Copyright 2002-2024 University of Oslo, Norway
+# Copyright 2002-2026 University of Oslo, Norway
 #
 # This file is part of Cerebrum.
 #
@@ -24,6 +24,7 @@ import errno
 import imaplib
 import re
 import select
+import textwrap
 
 import six
 from six import string_types, text_type
@@ -3938,110 +3939,163 @@ class BofhdExtension(BofhdCommonMethods):
         ("user", "info"),
         AccountName(help_ref='account_name_id_uid'),
         fs=FormatSuggestion([
-            ("Username:      %s\n"
-             "Spreads:       %s\n"
-             "Affiliations:  %s\n"
-             "Expire:        %s\n"
-             "Home:          %s (status: %s)\n"
-             "Entity id:     %i\n"
-             "Account type:  %s\n"
-             "Owner id:      %i (%s: %s)",
-             ("username", "spread", "affiliations", format_day("expire"),
-              "home", "home_status", "entity_id", "np_type",
-              "owner_id", "owner_type", "owner_desc")),
-            ("UID:           %i\n"
-             "Default fg:    %i=%s\n"
-             "Gecos:         %s\n"
-             "Shell:         %s",
-             ('uid', 'dfg_posix_gid', 'dfg_name', 'gecos',
-              'shell')),
+            # Account basics
+            (
+                textwrap.dedent(
+                    """
+                    Username:      %s
+                    Spreads:       %s
+                    Affiliations:  %s
+                    Expire:        %s
+                    Home:          %s (status: %s)
+                    Entity id:     %i
+                    Account type:  %s
+                    Owner id:      %i (%s: %s)
+                    """
+                ).strip(),
+                (
+                    "username",
+                    "spread",
+                    "affiliations",
+                    format_day("expire"),
+                    "home", "home_status",
+                    "entity_id",
+                    "np_type",
+                    "owner_id", "owner_type", "owner_desc",
+                ),
+            ),
+            # Optional posix data
+            (
+                textwrap.dedent(
+                    """
+                    UID:           %i
+                    Default fg:    %i=%s
+                    Gecos:         %s
+                    Shell:         %s
+                    """
+                ).strip(),
+                (
+                    "uid",
+                    "dfg_posix_gid", "dfg_name",
+                    "gecos",
+                    "shell",
+                ),
+            ),
+            # Optional quarantine state
             ("Quarantined:   %s", ("quarantined",))
         ]),
-        perm_filter='can_view_user')
+        perm_filter='can_view_user',
+    )
 
     def user_info(self, operator, accountname):
+        # look up user
         is_posix = False
         try:
             account = self._get_account(accountname, actype="PosixUser")
             is_posix = True
         except CerebrumError:
             account = self._get_account(accountname)
+
+        # Access control
         self.ba.can_view_user(operator.get_entity_id(), account)
         if (account.is_deleted() and
                 not self.ba.is_superuser(operator.get_entity_id())):
-            raise CerebrumError("User '{}' is deleted; expired {}".format(
-                account.account_name, account.expire_date))
-        affiliations = []
-        for row in account.get_account_types(filter_expired=False):
-            ou = self._get_ou(ou_id=row['ou_id'])
-            affiliations.append(
-                "%s@%s" %
-                (text_type(self.const.PersonAffiliation(row['affiliation'])),
-                 self._format_ou_name(ou)))
-        tmp = {
-            'disk_id': None,
-            'home': None,
-            'status': None,
-            'homedir_id': None,
+            raise CerebrumError(
+                "User '{}' is deleted; expired {}".format(
+                    account.account_name, account.expire_date,
+                )
+            )
+
+        # Account basics
+        np_type = (None if account.np_type is None
+                   else self.const.Account(account.np_type))
+        account_info = {
+            'entity_id': account.entity_id,
+            'username': account.account_name,
+            'expire': account.expire_date,
+            'np_type': (None if np_type is None else text_type(np_type)),
         }
+
+        # Add owner info
+        owner_type = self.const.EntityType(account.owner_type)
+        if owner_type == self.const.entity_person:
+            owner = self._get_person('entity_id', account.owner_id)
+            try:
+                owner_desc = owner.get_name(
+                    self.const.system_cached,
+                    getattr(self.const, cereconf.DEFAULT_GECOS_NAME),
+                )
+            except Errors.NotFoundError:
+                owner_desc = '<none>'
+        else:
+            owner = self._get_group(account.owner_id, idtype='id')
+            owner_desc = owner.group_name
+
+        account_info.update({
+            'owner_id': account.owner_id,
+            'owner_type': text_type(owner_type),
+            'owner_desc': owner_desc,
+        })
+
+        # Add spreads
+        spreads = [self.const.Spread(r['spread'])
+                   for r in account.get_spread()]
+        account_info.update({
+            'spread': ",".join(text_type(s) for s in spreads),
+        })
+
+        # Add user affiliations
+        # Note: adds pre-formatting - should be returned as a structured object
+        # in addition to the pre-formatted value
+        affiliations = []
+        for r in account.get_account_types(filter_expired=False):
+            ou = self._get_ou(ou_id=r['ou_id'])
+            affiliations.append((
+                text_type(self.const.PersonAffiliation(r['affiliation'])),
+                self._format_ou_name(ou),
+            ))
+        account_info.update({
+            'affiliations': (
+                (",\n" + (" " * 15)).join("%s@%s" % t for t in affiliations)
+            ),
+        })
+
+        # Add homedir info (uio only)
+        home = None
         home_status = None
         spread = 'spread_uio_nis_user'
         if spread in cereconf.HOME_SPREADS:
             try:
-                tmp = account.get_home(getattr(self.const, spread))
-                home_status = self.const.AccountHomeStatus(tmp['status'])
+                home_data = account.get_home(getattr(self.const, spread))
+                home_status = self.const.AccountHomeStatus(home_data['status'])
+                home = account.resolve_homedir(disk_id=home_data['disk_id'],
+                                               home=home_data['home'])
             except Errors.NotFoundError:
                 pass
+        account_info.update({
+            'home': home,
+            'home_status': (None if home_status is None
+                            else text_type(home_status)),
+        })
 
-        np_type = (None if account.np_type is None
-                   else text_type(self.const.Account(account.np_type)))
-        ret = {
-            'entity_id': account.entity_id,
-            'username': account.account_name,
-            'spread': ",".join([text_type(self.const.Spread(a['spread']))
-                                for a in account.get_spread()]),
-            'affiliations': (",\n" + (" " * 15)).join(affiliations),
-            'expire': account.expire_date,
-            'home_status': text_type(home_status),
-            'np_type': np_type,
-            'owner_id': account.owner_id,
-            'owner_type': text_type(self.const.EntityType(account.owner_type)),
-        }
-
-        if account.owner_type == self.const.entity_person:
-            person = self._get_person('entity_id', account.owner_id)
-            try:
-                p_name = person.get_name(self.const.system_cached,
-                                         getattr(self.const,
-                                                 cereconf.DEFAULT_GECOS_NAME))
-            except Errors.NotFoundError:
-                p_name = '<none>'
-            ret['owner_desc'] = p_name
-        else:
-            grp = self._get_group(account.owner_id, idtype='id')
-            ret['owner_desc'] = grp.group_name
-
-        # home is not mandatory for some of the instances that "copy"
-        # this user_info-method
-        if tmp['disk_id'] or tmp['home']:
-            ret['home'] = account.resolve_homedir(disk_id=tmp['disk_id'],
-                                                  home=tmp['home'])
-        else:
-            ret['home'] = None
+        # Optionally add posix data
         if is_posix:
             group = self._get_group(account.gid_id,
                                     idtype='id',
                                     grtype='PosixGroup')
-            ret['uid'] = account.posix_uid
-            ret['dfg_posix_gid'] = group.posix_gid
-            ret['dfg_name'] = group.group_name
-            ret['gecos'] = account.gecos
-            ret['shell'] = text_type(self.const.PosixShell(account.shell))
-        # TODO: Return more info about account
+            account_info.update({
+                'uid': account.posix_uid,
+                'dfg_posix_gid': group.posix_gid,
+                'dfg_name': group.group_name,
+                'gecos': account.gecos,
+                'shell': text_type(self.const.PosixShell(account.shell)),
+            })
+
+        # Optionally add quarantine state
         quarantined = get_quarantine_status(account)
         if quarantined:
-            ret['quarantined'] = quarantined
-        return ret
+            account_info['quarantined'] = quarantined
+        return account_info
 
     def _get_cached_passwords(self, operator):
         ret = []
