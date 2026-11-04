@@ -1320,6 +1320,7 @@ class BofhdExtension(BofhdCommonMethods):
             ("Admin:        %s %s", ('admin_type', 'admin')),
             ("Moderator:    %s %s", ('mod_type', 'mod')),
             ("Gid:          %i", ('gid',)),
+            ("Traits:       %s", ("traits",)),
             ("Members:      %s", ("members",))
         ]))
 
@@ -1377,6 +1378,10 @@ class BofhdExtension(BofhdCommonMethods):
         entries = ["%d %s(s)" % (members[x], text_type(e_type(x)))
                    for x in sorted(members,
                                    key=lambda k: text_type(e_type(k)))]
+
+        traits = sorted(text_type(t) for t in grp.get_traits())
+        if traits:
+            ret.append({"traits": ", ".join(traits)})
 
         ret.append({"members": ", ".join(entries)})
         return ret
