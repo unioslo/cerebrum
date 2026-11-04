@@ -1,6 +1,6 @@
 # encoding: utf-8
 #
-# Copyright 2006-2024 University of Oslo, Norway
+# Copyright 2006-2026 University of Oslo, Norway
 #
 # This file is part of Cerebrum.
 #
@@ -26,6 +26,7 @@ from __future__ import (
     print_function,
     # TODO: unicode_literals,
 )
+import textwrap
 
 from six import text_type
 
@@ -735,95 +736,164 @@ class BofhdExtension(BofhdCommonMethods):
         ("user", "info"),
         cmd_param.AccountName(),
         fs=cmd_param.FormatSuggestion([
-            ("Username:      %s\n"
-             "Spreads:       %s\n"
-             "Affiliations:  %s\n"
-             "Expire:        %s\n"
-             "Home:          %s\n"
-             "Entity id:     %i\n"
-             "Owner id:      %i (%s: %s)",
-             ("username", "spread", "affiliations",
-              format_day("expire"),
-              "home", "entity_id", "owner_id",
-              "owner_type", "owner_desc")),
-            ("Contact:       %s: %s [from %s]",
-             ("contact_type", "contact_value", "contact_src")),
-            ("UID:           %i\n" +
-             "Default fg:    %i=%s\n" +
-             "Gecos:         %s\n" +
-             "Shell:         %s",
-             ('uid', 'dfg_posix_gid', 'dfg_name', 'gecos',
-              'shell')),
-            ("Quarantined:   %s",
-             ("quarantined",)),
-            ("Note:          (#%d) %s: %s",
-             ('note_id', 'note_subject', 'note_description'))
+            # Account basics
+            (
+                textwrap.dedent(
+                    """
+                    Username:      %s
+                    Spreads:       %s
+                    Affiliations:  %s
+                    Expire:        %s
+                    Home:          %s
+                    Entity id:     %i
+                    Account type:  %s
+                    Owner id:      %i (%s: %s)
+                    """
+                ).strip(),
+                (
+                    "username",
+                    "spread",
+                    "affiliations",
+                    format_day("expire"),
+                    "home",
+                    "entity_id",
+                    "np_type",
+                    "owner_id", "owner_type", "owner_desc",
+                ),
+            ),
+            # Optional (repeated) contact info
+            (
+                textwrap.dedent(
+                    """
+                    Contact:       %s: %s [from %s]
+                    """
+                ).strip(),
+                (
+                    "contact_type", "contact_value", "contact_src",
+                ),
+            ),
+            # Optional posix data
+            (
+                textwrap.dedent(
+                    """
+                    UID:           %i
+                    Default fg:    %i=%s
+                    Gecos:         %s
+                    Shell:         %s
+                    """
+                ).strip(),
+                (
+                    "uid",
+                    "dfg_posix_gid", "dfg_name",
+                    "gecos",
+                    "shell",
+                ),
+            ),
+            # Optional quarantine state
+            ("Quarantined:   %s", ("quarantined",)),
+            # Optional (repeated) entity notes
+            (
+                textwrap.dedent(
+                    """
+                    Note:          (#%d) %s: %s
+                    """
+                ).strip(),
+                (
+                    "note_id", "note_subject", "note_description",
+                ),
+            ),
         ]),
-        perm_filter='can_view_user')
+        perm_filter='can_view_user',
+    )
 
     def user_info(self, operator, accountname):
+        # look up user
         is_posix = False
         try:
             account = self._get_account(accountname, actype="PosixUser")
             is_posix = True
         except CerebrumError:
             account = self._get_account(accountname)
+
+        # Access control
         self.ba.can_view_user(operator.get_entity_id(), account)
         if (account.is_deleted() and
                 not self.ba.is_superuser(operator.get_entity_id())):
             raise CerebrumError("User is deleted")
-        affiliations = []
-        for row in account.get_account_types(filter_expired=False):
-            ou = self._get_ou(ou_id=row['ou_id'])
-            affiliations.append(
-                "%s@%s" % (
-                    text_type(
-                        self.const.PersonAffiliation(row['affiliation'])),
-                    self._format_ou_name(ou)))
-        tmp = {
-            'disk_id': None,
-            'home': None,
-            'status': None,
-            'homedir_id': None,
-        }
-        hm = []
-        # fixme: UiA does not user home_status as per today. this should
-        # probably be fixed
-        # home_status = None
-        home = None
-        for spread in (getattr(self.const, s) for s in cereconf.HOME_SPREADS):
-            try:
-                tmp = account.get_home(spread)
-                if tmp['disk_id'] or tmp['home']:
-                    tmp_home = account.resolve_homedir(disk_id=tmp['disk_id'],
-                                                       home=tmp['home'])
-                hm.append("%s (%s)" % (tmp_home, text_type(spread)))
-            except Errors.NotFoundError:
-                pass
-        home = ("\n" + (" " * 15)).join([x for x in hm])
-        ret = [{
+
+        # Account basics
+        np_type = (None if account.np_type is None
+                   else self.const.Account(account.np_type))
+        account_info = {
             'entity_id': account.entity_id,
             'username': account.account_name,
-            'spread': ",".join([text_type(self.const.Spread(a['spread']))
-                                for a in account.get_spread()]),
-            'affiliations': (",\n" + (" " * 15)).join(affiliations),
             'expire': account.expire_date,
-            'home': home,
-            'owner_id': account.owner_id,
-            'owner_type': text_type(self.const.EntityType(account.owner_type))
-        }]
-        if account.owner_type == self.const.entity_person:
-            person = self._get_person('entity_id', account.owner_id)
+            'np_type': (None if np_type is None else text_type(np_type)),
+        }
+
+        # Add owner info
+        owner_type = self.const.EntityType(account.owner_type)
+        if owner_type == self.const.entity_person:
+            owner = self._get_person('entity_id', account.owner_id)
             try:
-                p_name = person.get_name(self.const.system_cached,
-                                         getattr(self.const,
-                                                 cereconf.DEFAULT_GECOS_NAME))
+                owner_desc = owner.get_name(
+                    self.const.system_cached,
+                    getattr(self.const, cereconf.DEFAULT_GECOS_NAME),
+                )
             except Errors.NotFoundError:
-                p_name = '<none>'
-            ret[0]['owner_desc'] = p_name
+                owner_desc = '<none>'
         else:
-            grp = self._get_group(account.owner_id, idtype='id')
-            ret[0]['owner_desc'] = grp.group_name
+            owner = self._get_group(account.owner_id, idtype='id')
+            owner_desc = owner.group_name
+
+        account_info.update({
+            'owner_id': account.owner_id,
+            'owner_type': text_type(owner_type),
+            'owner_desc': owner_desc,
+        })
+
+        # Add spreads
+        spreads = [self.const.Spread(r['spread'])
+                   for r in account.get_spread()]
+        account_info.update({
+            'spread': ",".join(text_type(s) for s in spreads),
+        })
+
+        # Add user affiliations
+        # Note: adds pre-formatting - should be returned as a structured object
+        # in addition to the pre-formatted value
+        affiliations = []
+        for r in account.get_account_types(filter_expired=False):
+            ou = self._get_ou(ou_id=r['ou_id'])
+            affiliations.append((
+                text_type(self.const.PersonAffiliation(r['affiliation'])),
+                self._format_ou_name(ou),
+            ))
+        account_info.update({
+            'affiliations': (
+                (",\n" + (" " * 15)).join("%s@%s" % t for t in affiliations)
+            ),
+        })
+
+        # Add homedir info (uia-specific)
+        homedirs = []
+        for spread in (getattr(self.const, s) for s in cereconf.HOME_SPREADS):
+            try:
+                home_data = account.get_home(spread)
+                if home_data['disk_id'] or home_data['home']:
+                    homedir = account.resolve_homedir(
+                        disk_id=home_data['disk_id'],
+                        home=home_data['home'],
+                    )
+                    homedirs.append((homedir, text_type(spread)))
+            except Errors.NotFoundError:
+                pass
+        account_info.update({
+            'home': ("\n" + (" " * 15)).join("%s (%s)" % t for t in homedirs),
+        })
+
+        # UiA returns a list of dicts, rather than a single dict
+        ret = [account_info]
 
         if is_posix:
             group = self._get_group(account.gid_id,
@@ -840,11 +910,11 @@ class BofhdExtension(BofhdCommonMethods):
         # Contact info
         for row in account.get_contact_info():
             ret.append({
+                'contact_src': text_type(
+                    self.const.AuthoritativeSystem(row['source_system'])),
                 'contact_type': text_type(
                     self.const.ContactInfo(row['contact_type'])),
                 'contact_value': row['contact_value'],
-                'contact_src': text_type(
-                    self.const.AuthoritativeSystem(row['source_system'])),
             })
 
         # Quarantine status
