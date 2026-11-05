@@ -44,6 +44,7 @@ from Cerebrum import logutils
 from Cerebrum.Utils import Factory
 from Cerebrum.utils.argutils import add_commit_args
 from Cerebrum.utils.date_compat import get_date
+from Cerebrum.group.GroupRoles import GroupRoles
 
 
 def remove_persons(database, logger, posix_user2gid, grace_period):
@@ -54,11 +55,10 @@ def remove_persons(database, logger, posix_user2gid, grace_period):
     :param dict posix_user2gid: mapping account id to default file group
     :param int grace_period: grace period in days
     """
-    persons_affected = set()
-    groups_affected = set()
     group = Factory.get('Group')(database)
     account = Factory.get('Account')(database)
     const = Factory.get('Constants')(database)
+    roles = GroupRoles(database)
 
     # Group types to remove members from
     group_type_remove_members = (
@@ -89,35 +89,57 @@ def remove_persons(database, logger, posix_user2gid, grace_period):
     for row in account.search(owner_id=filtered_persons):
         potential_accs.add(row['account_id'])
 
-    # Find the group memberships of those accounts and remove them
+    # Find the group memberships and roles of those accounts and remove them
     if potential_accs:
-        logger.info("Removing accounts from groups")
-        for row in group.search_members(member_id=potential_accs,
-                                        member_type=const.entity_account):
-            mid = int(row['member_id'])
-            gid = int(row['group_id'])
-            # Skip default file group
-            if mid in posix_user2gid and gid == posix_user2gid[mid]:
-                continue
-            # Skip groups of the wrong type
-            if group_type[gid] not in group_type_remove_members:
-                continue
-
-            group.clear()
-            group.find(gid)
-            gname = group.get_name(const.group_namespace)
-            account.clear()
-            account.find(mid)
-            uname = account.get_name(const.account_namespace)
-            logger.info("Remove account %s from group %s", uname, gname)
-
-            persons_affected.add(mid)
-            groups_affected.add(gid)
-            group.remove_member_from_group(mid, gid)
-        logger.info("Removed %i persons from %i groups",
-                    len(persons_affected), len(groups_affected))
+        remove_role(account, group, const, logger, 'member',
+                    group.search_members(member_id=potential_accs,
+                                         member_type=const.entity_account),
+                    'member_id', group.remove_member_from_group,
+                    posix_user2gid, group_type, group_type_remove_members)
+        remove_role(account, group, const, logger, 'admin',
+                    roles.search_admins(admin_id=potential_accs,
+                                        include_group_name=True),
+                    'admin_id', roles.remove_admin_from_group,
+                    posix_user2gid, group_type, group_type_remove_members)
+        remove_role(account, group, const, logger, 'moderator',
+                    roles.search_moderators(moderator_id=potential_accs,
+                                            include_group_name=True),
+                    'moderator_id', roles.remove_moderator_from_group,
+                    posix_user2gid, group_type, group_type_remove_members)
     else:
         logger.info("No accounts found. All is well.")
+
+
+def remove_role(account, group, const, logger, role_name, rows, id_key,
+                remove_func, posix_user2gid, group_type,
+                group_type_remove_members):
+    """Remove accounts from all groups where they hold the given relation.
+    """
+    accounts_affected = set()
+    groups_affected = set()
+    for row in rows:
+        entity_id = int(row[id_key])
+        group_id = int(row['group_id'])
+        # Skip default file group
+        if entity_id in posix_user2gid and group_id == posix_user2gid[entity_id]:
+            continue
+        # Skip groups of the wrong type
+        if group_type[group_id] not in group_type_remove_members:
+            continue
+
+        group.clear()
+        group.find(group_id)
+        gname = group.get_name(const.group_namespace)
+        account.clear()
+        account.find(entity_id)
+        uname = account.get_name(const.account_namespace)
+        logger.info("Remove account %s as %s from group %s",
+                    uname, role_name, gname)
+        accounts_affected.add(entity_id)
+        groups_affected.add(group_id)
+        remove_func(entity_id, group_id)
+    logger.info("Removed %i accounts as %s from %i groups",
+                len(accounts_affected), role_name, len(groups_affected))
 
 
 def cache_group_types(gr):
