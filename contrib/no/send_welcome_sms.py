@@ -135,7 +135,7 @@ class WelcomeManager(SMSManager):
                           date=date_utils.now())
 
 
-def process(manager,message, phone_types, affiliations, too_old,
+def process(manager, message, phone_types, affiliations, too_old,
             commit=False, reminder=False, filters=None):
     """
     Go through the given trait type and send out welcome SMSs to the users.
@@ -228,7 +228,7 @@ def process(manager,message, phone_types, affiliations, too_old,
                 return True
             return False
 
-        if any(map(lambda (k, v): apply_filters(k, v, account_ident), filters)):
+        if any(apply_filters(k, v, account_ident) for k, v in filters):
             continue
 
         # check person affiliations
@@ -289,7 +289,7 @@ def process(manager,message, phone_types, affiliations, too_old,
         if issues:
             str_issues = ", ".join(issues)
             logger.warning("Skipping account %s, found following issues: %s",
-                            account_ident, str_issues)
+                           account_ident, str_issues)
             update_issues(manager.db, ac, row, str_issues, commit)
             continue
 
@@ -299,7 +299,8 @@ def process(manager,message, phone_types, affiliations, too_old,
             'email': u(email),
         }
         if not send_sms(phone, msg, commit):
-            logger.warning("Could not send SMS to %s (%r)", account_ident, phone)
+            logger.warning("Could not send SMS to %s (%r)", account_ident,
+                           phone)
             continue
 
         # sms sent, now update the traits
@@ -315,6 +316,7 @@ def process(manager,message, phone_types, affiliations, too_old,
     if not commit:
         logger.debug('Changes rolled back')
     logger.info('send_welcome_sms done')
+
 
 def update_issues(db, ac, row, issues, commit=False):
     """
@@ -333,6 +335,7 @@ def update_issues(db, ac, row, issues, commit=False):
         db.commit()
     else:
         db.rollback()
+
 
 def get_phone_number(pe, phone_types):
     """Search through a person's contact info and return the first found info
