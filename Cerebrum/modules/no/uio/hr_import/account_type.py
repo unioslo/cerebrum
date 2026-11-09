@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# Copyright 2020-2022 University of Oslo, Norway
+# Copyright 2020-2026 University of Oslo, Norway
 #
 # This file is part of Cerebrum.
 #
@@ -21,25 +21,58 @@
 Update *account types* (acccunt affiliations) from person affiliation changes.
 
 The intention is to keep account types of a primary account in sync with any
-person affiliations changes.
+person affiliations changes.  We only sync these affiliations if:
 
-We only sync these affiliations if:
+ 1. The person only owns *one* account
 
-1. The person only owns *one* account
-
-2. That account is/was only used for *a similar purpose*.  E.g. we *only*
-   update employee account types if the account is *only* used as an employee
-   account (i.e. has account types of a given affiliation from a given source
-   system).
+ 2. That account is/was only used for *a similar purpose*.  E.g. we *only*
+    update employee account types if the account is *only* used as an employee
+    account (i.e. has account types of a given affiliation from a given source
+    system).
 
 In all other cases, any attempt to automatically assign account type will
 likely end up doing the wrong thing.
+
+TODO
+-----
+There are probaly some more improvements to do here.  Some thoughts:
+
+Account selection
+    We could probably handle multiple accounts better.  Maybe update the
+    primary account for users with more than one account?  Or look for and
+    update the highest weighted account with account types from the hr-import
+    source, for accounts with multiple sources?
+
+Multiple sources
+    We could probably update account types for accounts with account types from
+    other sources.  Note that we should *only* add new account types if the
+    account already have account types from the hr-import source, however.
+
+Better handling of external changes
+    We should probably consider all person affiliations from the hr-import
+    source, not only the ones that have been added/removed in the current
+    transaction?  This means we could retroactively apply changes in future
+    updates if we change the rules or fix bugs,  but would work poorly for
+    removals (as we don't really have enough source info on these).
 """
+from __future__ import (
+    absolute_import,
+    division,
+    print_function,
+    unicode_literals,
+)
+import contextlib
 import logging
 
 from Cerebrum.Utils import Factory
 
 logger = logging.getLogger(__name__)
+
+
+def _get_account_by_id(db, account_id):
+    ac = Factory.get('Account')(db)
+    ac.find(account_id)
+    return ac
 
 
 class _UpdateError(RuntimeError):
@@ -53,13 +86,12 @@ class AccountTypeUpdater(object):
     ::
 
         ansatt = PersonAffiliation('ANSATT')
-        tekadm = PersonAffStatus('tekadm')
         sap = AuthoritativeSystem('SAP')
         ac_type_update = AccountTypeUpdater(db, ansatt, sap)
 
         ac_type_update(person,
-                       added=[(ansatt, tekadm, 3)]
-                       removed=[(ansatt, tekadm, 4), (ansatt, tekadm, 5)])
+                       added=[(ansatt, 3)]
+                       removed=[(ansatt, 4), (ansatt, 5)])
 
     """
 
@@ -81,37 +113,23 @@ class AccountTypeUpdater(object):
         self.restrict_affiliation = restrict_affiliation
         self.restrict_source = restrict_source
 
-    @property
-    def const(self):
-        if not hasattr(self, '_const'):
-            self._const = Factory.get('Constants')(self.db)
-        return self._const
-
     def _get_account(self, person):
-        """
-        Find an appropriate account to target.
-
-        :account to consider for automatic update.
-        """
+        """ Find the appropriate account to target. """
         accounts = person.get_accounts()
         if len(accounts) != 1:
-            raise _UpdateError(
-                'Person id=%r has %d accounts (expected 1)' %
-                (person.entity_id, len(accounts)))
-        ac = Factory.get('Account')(self.db)
-        ac.find(accounts[0]['account_id'])
-        return ac
+            raise _UpdateError("found %d accounts" % (len(accounts),))
+        return _get_account_by_id(self.db, accounts[0]['account_id'])
 
-    def _get_account_types(self, account):
+    def _verify_account_types(self, account):
         """
-        Get and verify existing account_types for an owner/account.
+        Verify existing account_types for an owner/account.
         """
         account_id = account.entity_id
         account_types = account.get_account_types()
 
         # Verify that the account doesn't have any incompatible account_types
-        for account_type in account_types:
-            if account_type['affiliation'] != int(self.restrict_affiliation):
+        for row in account_types:
+            if row['affiliation'] != int(self.restrict_affiliation):
                 raise _UpdateError(
                     'account_id=%r has affiliation(s) besides %r' %
                     (account_id, self.restrict_affiliation))
@@ -119,84 +137,116 @@ class AccountTypeUpdater(object):
         # Verify that all account_types that *are* backed by a *real*
         # affiliation is from the given source_system.
         pe = Factory.get('Person')(self.db)
-        for account_type in account_types:
-            try:
-                aff_info = pe.list_affiliations(
-                    person_id=account_type['person_id'],
-                    ou_id=account_type['ou_id'],
-                    affiliation=account_type['affiliation'],
-                )[0]
-            except IndexError:
+        for row in account_types:
+            hits = pe.list_affiliations(
+                person_id=row['person_id'],
+                ou_id=row['ou_id'],
+                affiliation=row['affiliation'],
+            )
+            if len(hits) < 1:
                 # The owner doesn't have this affiliation - we don't really
                 # care about the source system if the affiliation is obsolete.
                 continue
-            if aff_info['source_system'] != int(self.restrict_source):
+            if any(hit['source_system'] != int(self.restrict_source)
+                   for hit in hits):
                 raise _UpdateError(
                     'account_id=%r has affiliation(s) from source(s) '
                     'besides %r' % (account_id, self.restrict_source))
 
-        return account_types
-
-    def _clear_account_type(self, account, account_types, affiliation, ou_id):
+    def _clear_account_type(self, account, affiliation, ou_id):
         # Verify that the account will remain with at least *one* account type
-        if len(account_types) == 1:
+        account_types = set((r['affiliation'], r['ou_id'])
+                            for r in account.get_account_types())
+        if len(account_types) <= 1:
             raise _UpdateError(
-                'cannot delete last account_type for account_id=%r',
-                account.entity_id)
+                "won't delete last account type for account-id=%d"
+                % (account.entity_id,)
+            )
+        if (affiliation, ou_id) not in account_types:
+            raise _UpdateError(
+                'account-id=%d has no account-type %s@%s'
+                % (account.entity_id, affiliation, ou_id)
+            )
+        account.del_account_type(ou_id, affiliation)
+        logger.info("Removed account type %s@%s to account-id=%d",
+                    affiliation, ou_id, account.entity_id)
 
-        # Verify that the account_type actually exists
-        if not account.list_accounts_by_type(
-                ou_id=ou_id,
-                affiliation=affiliation,
-                account_id=account.entity_id):
+    def _set_account_type(self, account, affiliation, ou_id):
+        account_types = set((r['affiliation'], r['ou_id'])
+                            for r in account.get_account_types())
+        if (affiliation, ou_id) in account_types:
             raise _UpdateError(
-                'account_id=%r has no account_type %r@%r',
+                'account_id=%d already has type %s@%s',
                 account.entity_id, affiliation, ou_id)
-
-        logger.info('Clearing account_id=%r type %r@%r',
-                    account.entity_id, affiliation, ou_id)
         account.set_account_type(ou_id, affiliation)
+        logger.info("Added account type %s@%s to account-id=%d",
+                    affiliation, ou_id, account.entity_id)
 
-    def _set_account_type(self, account, account_types, affiliation, ou_id):
-        for at in account_types:
-            if at['ou_id'] == ou_id and at['affiliation'] == affiliation:
-                raise _UpdateError(
-                    'account_id=%r already has type %r@%r',
-                    account.entity_id, affiliation, ou_id)
-
-        logger.info('Setting account_id=%r type %r@%r',
-                    account.entity_id, affiliation, ou_id)
-        account.set_account_type(ou_id, affiliation)
-
-    def sync(self, person, added, removed):
+    def sync(self, person, to_add, to_remove):
         try:
             account = self._get_account(person)
         except _UpdateError as e:
-            logger.info('No accounts to sync for person_id=%r: %s',
+            logger.info("No appropriate account for person-id=%d: %s",
                         person.entity_id, e)
             return
 
         try:
-            account_types = self._get_account_types(account)
+            self._verify_account_types(account)
         except _UpdateError as e:
-            logger.info('Incompatible account_types person_id=%r: %s',
+            logger.info("Incompatible account types for person-id=%d: %s",
                         person.entity_id, e)
             return
 
-        for affiliation, status, ou_id in removed:
+        for affiliation, ou_id in to_add:
             try:
-                self._clear_account_type(account, account_types, affiliation,
-                                         ou_id)
+                self._set_account_type(account, affiliation, ou_id)
             except _UpdateError as e:
                 logger.info(
-                    'Unable to clear account_type for person_id=%r: %s',
+                    "Could not set account type for person-id=%d: %s",
                     person.entity_id, e)
 
-        for affiliation, status, ou_id in added:
+        for affiliation, ou_id in to_remove:
             try:
-                self._set_account_type(account, account_types, affiliation,
-                                       ou_id)
+                self._clear_account_type(account, affiliation, ou_id)
             except _UpdateError as e:
                 logger.info(
-                    'Unable to set account_type for person_id=%r: %s',
+                    "Could not clear account type for person-id=%d: %s",
                     person.entity_id, e)
+
+
+def _get_affiliations(db_object, account_types):
+    return set(
+        (r['affiliation'], r['ou_id'])
+        for r in db_object.list_affiliations(
+            person_id=db_object.entity_id,
+            affiliation=account_types.restrict_affiliation,
+            source_system=account_types.restrict_source))
+
+
+@contextlib.contextmanager
+def auto_account_type(person, account_type_updater):
+    """
+    Automatically update account types from changes in context.
+
+    Usage:
+    ::
+
+        account_type_updater = AccountTypeUpdater(...)
+        with auto_account_type(person, account_type_updater):
+            # update affiliations on <person>
+            person.add_affiliation(...)
+
+    """
+    before = _get_affiliations(person, account_type_updater)
+
+    # start context: process person affiliations
+    yield
+
+    # update account types from contextual changes
+    after = _get_affiliations(person, account_type_updater)
+    added = after - before
+    removed = before - after
+    logger.debug("account type update: person-id=%d, add=%s, remove=%s",
+                 person.entity_id, repr(added), repr(removed))
+    if added or removed:
+        account_type_updater.sync(person, to_add=added, to_remove=removed)

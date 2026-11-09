@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 #
-# Copyright 2020-2022 University of Oslo, Norway
+# Copyright 2020-2026 University of Oslo, Norway
 #
 # This file is part of Cerebrum.
 #
@@ -26,30 +26,29 @@ This import mixin adds:
 - Manager groups sync (adm-leder-<location>)
 - Reservation group sync (reservation from online publication)
 """
+from __future__ import (
+    absolute_import,
+    division,
+    print_function,
+    unicode_literals,
+)
 import logging
+
 from Cerebrum.modules.hr_import.employee_import import EmployeeImportBase
 
-from leader_groups import ManagerGroupSync
-from reservation_group import ReservationGroupUpdater
-from account_type import AccountTypeUpdater
+from .leader_groups import ManagerGroupSync
+from .reservation_group import ReservationGroupUpdater
+from .account_type import AccountTypeUpdater, auto_account_type
 
 logger = logging.getLogger(__name__)
 
 
-def _get_affiliations(db_object, account_types):
-    return set(
-        (r['affiliation'], r['status'], r['ou_id'])
-        for r in db_object.list_affiliations(
-            person_id=db_object.entity_id,
-            affiliation=account_types.restrict_affiliation,
-            source_system=account_types.restrict_source))
-
-
 class AccountTypeMixin(EmployeeImportBase):
     """
+    Account Type (account affiliation) mixin.
+
     Import mixin that tries to update account types on affiliation change.
     """
-
     def __init__(self, *args, **kwargs):
         super(AccountTypeMixin, self).__init__(*args, **kwargs)
         # Account type updater
@@ -59,92 +58,74 @@ class AccountTypeMixin(EmployeeImportBase):
             restrict_source=self.source_system)
 
     def update(self, hr_object, db_object):
-        # Track aff changes in parent.update()
-        affs_before = _get_affiliations(db_object, self._account_update)
-        super(AccountTypeMixin, self).update(hr_object, db_object)
-        affs_after = _get_affiliations(db_object, self._account_update)
-
-        # Try to update account types on change
-        if affs_before != affs_after:
-            added_affs = affs_after - affs_before
-            removed_affs = affs_before - affs_after
-            logger.debug('AccountTypeMixin aff changes: added=%s, removed=%s',
-                         repr(added_affs), repr(removed_affs))
-            self._account_update.sync(db_object, added=added_affs,
-                                      removed=removed_affs)
+        with auto_account_type(db_object, self._account_update):
+            super(AccountTypeMixin, self).update(hr_object, db_object)
 
     def remove(self, hr_object, db_object):
-        # Track aff changes in parent.remove()
-        affs_before = _get_affiliations(db_object, self._account_update)
-        super(AccountTypeMixin, self).remove(hr_object, db_object)
-        affs_after = _get_affiliations(db_object, self._account_update)
-
-        # Try to update account types on change
-        if affs_before != affs_after:
-            added_affs = affs_after - affs_before
-            removed_affs = affs_before - affs_after
-            logger.debug('AccountTypeMixin aff changes: added=%s, removed=%s',
-                         repr(added_affs), repr(removed_affs))
-            self._account_update.sync(db_object, added=added_affs,
-                                      removed=removed_affs)
+        with auto_account_type(db_object, self._account_update):
+            super(AccountTypeMixin, self).remove(hr_object, db_object)
 
 
 class ManagerGroupMixin(EmployeeImportBase):
     """
-    Import mixin that tries to update manager groups according to a
-    `hr_object.leader_ous` attribute.
-    """
+    Manager group mixin.
 
+    Import mixin that update manager groups according to the
+    ``hr_object.leader_ous`` attribute.
+    """
     def __init__(self, *args, **kwargs):
         super(ManagerGroupMixin, self).__init__(*args, **kwargs)
-        # Manager group sync
         self._mgr_groups = ManagerGroupSync(self.db)
 
     def update(self, hr_object, db_object):
         super(ManagerGroupMixin, self).update(hr_object, db_object)
-
-        # Manager org unit itentifiers
-        manager_ou_ids = tuple(hr_object.leader_ous)
-        logger.debug('ManagerGroupMixin: manager at ou=%s',
-                     repr(manager_ou_ids))
-
-        # Find org units and update
-        ou_objects = tuple(self._get_ou(ou_id_pairs)
-                           for ou_id_pairs in manager_ou_ids)
+        manager_ous = tuple(hr_object.leader_ous)
+        logger.debug("ManagerGroupMixin: entity-id=%d manager at ou=%s",
+                     db_object.entity_id, repr(manager_ous))
+        ou_objects = tuple(self._get_ou(ou_lookup)
+                           for ou_lookup in manager_ous)
         self._mgr_groups.sync(db_object.entity_id, ou_objects)
 
     def remove(self, hr_object, db_object):
         super(ManagerGroupMixin, self).remove(hr_object, db_object)
-        # Remove all org-manager group memberships
-        logger.debug('ManagerGroupMixin: removing manager positions')
+        logger.debug("ManagerGroupMixin: removing entity-id=%d",
+                     db_object.entity_id)
         self._mgr_groups.sync(db_object.entity_id, set())
 
 
 class ReservationGroupMixin(EmployeeImportBase):
     """
-    Import mixin that tries to update reservation groups according to a
-    `hr_object.reserved` attribute.
+    Reservation group mixin.
+
+    Import mixin that updates membership in a *reservation group* according to
+    the ``hr_object.reserved`` attribute.
     """
     def __init__(self, *args, **kwargs):
         super(ReservationGroupMixin, self).__init__(*args, **kwargs)
-        # Reservation group sync
         self._reservation_group = ReservationGroupUpdater(self.db)
 
     def update(self, hr_object, db_object):
         super(ReservationGroupMixin, self).update(hr_object, db_object)
-        # Update reservation group if flag is set
         is_reserved = hr_object.reserved
-        logger.debug('ReservationGroupMixin: is-reserved=%s',
-                     repr(is_reserved))
+        logger.debug("ReservationGroupMixin: entity-id=%d is-reserved=%s",
+                     db_object.entity_id, repr(is_reserved))
         self._reservation_group.set(db_object.entity_id, is_reserved)
 
     def remove(self, hr_object, db_object):
         super(ReservationGroupMixin, self).remove(hr_object, db_object)
-        # Remove public catalog reservation
-        logger.debug('ReservationGroupMixin: removing reservations')
+        logger.debug("ReservationGroupMixin: removing entity-id=%d",
+                     db_object.entity_id)
         self._reservation_group.set(db_object.entity_id, False)
 
 
 class UioEmployeeImportMixin(AccountTypeMixin, ManagerGroupMixin,
                              ReservationGroupMixin, EmployeeImportBase):
+    """
+    Custom UiO employee import with mixins for:
+
+     - Automatically adding or removing "account type" (account affiliations)
+     - Adding/removing employees from manager groups (adm-leder-<org-unit>)
+     - Adding/removing employees from reservation group
+
+    """
     pass
